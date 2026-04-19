@@ -129,8 +129,7 @@ def render_chat() -> None:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
             for img_path in message.get("image_paths", []):
-                if Path(img_path).exists():
-                    st.image(img_path)
+                st.image(img_path)
 
     question = st.chat_input("Ask a question about the selected PDF")
     if not question:
@@ -144,14 +143,39 @@ def render_chat() -> None:
         with st.spinner("Retrieving context and generating answer..."):
             answer_payload = pipeline.ask_question(CONFIG_PATH, document_folder, question)
 
-            # Collect image paths from retrieved chunk JSON files
+            # Collect image paths from retrieved text chunks
             image_paths: list[str] = []
             for source_meta in answer_payload.get("sources", []):
                 chunk_path = source_meta.get("chunk_path", "")
                 if chunk_path:
                     chunk_data = pipeline.read_chunk(chunk_path)
                     image_paths.extend(chunk_data.get("image_paths", []))
-            image_paths = list(dict.fromkeys(image_paths))  # deduplicate, preserve order
+
+            # Also include images from directly retrieved image media items
+            for item in answer_payload.get("media_items", []):
+                if item.get("item_type") == "image":
+                    abs_path = item.get("abs_path", "")
+                    if abs_path:
+                        image_paths.append(abs_path)
+
+            # Also include section-level images from parent expansion
+            image_paths.extend(answer_payload.get("section_image_paths", []))
+
+            # Also include all document images from images_meta (defensive 4th source)
+            for img in answer_payload.get("images_meta", []):
+                p = img.get("abs_path", "")
+                if p:
+                    image_paths.append(p)
+
+            # Deduplicate, preserve order, resolve relative paths, drop missing files
+            def _resolve(p: str) -> str | None:
+                ph = Path(p)
+                if ph.is_absolute():
+                    return str(ph) if ph.exists() else None
+                resolved = Path(__file__).parent / p
+                return str(resolved) if resolved.exists() else None
+
+            image_paths = [r for p in dict.fromkeys(image_paths) if p for r in [_resolve(p)] if r]
 
             sources = "\n".join(
                 f"- {item.get('section_path') or ('Chunk ' + str(item.get('chunk_number', 'unknown')))}"
@@ -161,8 +185,7 @@ def render_chat() -> None:
 
         st.markdown(answer_text)
         for img_path in image_paths:
-            if Path(img_path).exists():
-                st.image(img_path)
+            st.image(img_path)
 
     st.session_state["messages"].append({
         "role": "assistant",

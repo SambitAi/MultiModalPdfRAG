@@ -29,6 +29,8 @@ vector_db:
 
 retrieval:
   top_k: 4
+  expand_parent: true
+  media_top_k: 4
 
 integration:
   upload_api_path: ""

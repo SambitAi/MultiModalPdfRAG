@@ -62,8 +62,10 @@ def build_chunk_name(
         parts.append(f"part{part}")
     name = "_".join(parts)
     if len(name) > 120:
-        # trim deepest heading slugs first to fit
         name = name[:120].rstrip("_")
+    # Strip characters that are invalid in Windows filenames
+    name = re.sub(r'[\\/:*?"<>|]', "_", name)
+    name = re.sub(r"_+", "_", name).strip("_") or "chunk"
     return name
 
 
@@ -85,3 +87,7 @@ def build_images_dir(document_folder: str | Path) -> Path:
 
 def build_formulas_dir(document_folder: str | Path) -> Path:
     return Path(document_folder) / "formulas"
+
+
+def build_sections_dir(document_folder: str | Path) -> Path:
+    return Path(document_folder) / "sections"

@@ -12,6 +12,7 @@ def build_prompt(document_name: str, question: str, retrieval_payload: dict) -> 
     documents = retrieval_payload.get("documents", [])
     metadatas = retrieval_payload.get("metadatas", [])
 
+    # Text chunk context
     for index, document in enumerate(documents, start=1):
         metadata = metadatas[index - 1] if index - 1 < len(metadatas) else {}
         section_path = metadata.get("section_path", "")
@@ -20,6 +21,39 @@ def build_prompt(document_name: str, question: str, retrieval_payload: dict) -> 
         else:
             source_label = f"{document_name}, Chunk: {metadata.get('chunk_number', 'unknown')}"
         context_blocks.append(f"[Source {index}] {source_label}\n{document}")
+
+    # Directly retrieved media items (images with captions, tables, formulas)
+    for item in retrieval_payload.get("media_items", []):
+        item_type = item.get("item_type", "")
+        if item_type == "table":
+            context_blocks.append(f"[Table from {document_name}]\n{item['document']}")
+        elif item_type == "formula":
+            context_blocks.append(f"[Formula from {document_name}]\n{item['document']}")
+        elif item_type == "image":
+            caption = item.get("caption", "")
+            if caption:
+                context_blocks.append(f"[Image from {document_name}]: {caption}")
+
+    # All document images — give the LLM caption/context so it can reference them
+    for img in retrieval_payload.get("images_meta", []):
+        label = img.get("caption") or img.get("prev_text") or ""
+        if label:
+            context_blocks.append(f"[Document Image from {document_name}]: {label}")
+
+    # Parent-section expanded media (tables and formulas only — images shown via st.image)
+    section_media = retrieval_payload.get("section_media", {})
+    for table_path in section_media.get("table_paths", []):
+        try:
+            csv_text = Path(table_path).read_text(encoding="utf-8")[:800]
+            context_blocks.append(f"[Section Table]\n{csv_text}")
+        except OSError:
+            pass
+    for formula_path in section_media.get("formula_paths", []):
+        try:
+            formula_text = Path(formula_path).read_text(encoding="utf-8")
+            context_blocks.append(f"[Section Formula]\n{formula_text}")
+        except OSError:
+            pass
 
     context = "\n\n".join(context_blocks)
     return (
@@ -62,6 +96,9 @@ def run(
         "question": retrieval_payload["question"],
         "answer": answer,
         "sources": retrieval_payload.get("metadatas", []),
+        "media_items": retrieval_payload.get("media_items", []),
+        "section_image_paths": retrieval_payload.get("section_media", {}).get("image_paths", []),
+        "images_meta": retrieval_payload.get("images_meta", []),
     }
     write_json(output_answer_path, answer_payload)
     mark_step_success(document_folder, "chat_response", {"output_answer_path": str(output_answer_path)})

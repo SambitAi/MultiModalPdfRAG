@@ -180,6 +180,8 @@ def ask_question(config_path: str | Path, document_folder: str | Path, question:
         embedding_model=config["embeddings"]["model"],
         retrieval_output_path=outputs["retrieval"],
         top_k=config["retrieval"]["top_k"],
+        media_top_k=config["retrieval"].get("media_top_k", 4),
+        expand_parent=config["retrieval"].get("expand_parent", True),
     )
     answer_path = chat_response.run(
         retrieval_input_path=retrieval_context_path,
