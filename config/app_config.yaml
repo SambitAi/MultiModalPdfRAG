@@ -1,0 +1,39 @@
+paths:
+  artifacts_root: artifacts
+
+pdf:
+  parser: pymupdf4llm   # options: pymupdf | pymupdf4llm
+
+chunking:
+  chunk_size: 1200
+  chunk_overlap: 50
+  strategy: section_aware   # options: character_count | section_aware
+
+embeddings:
+  provider: openai
+  model: text-embedding-3-small
+  api_base_url: https://api.openai.com/v1
+  http_method: POST
+
+chat:
+  provider: openai
+  model: gpt-4.1-mini
+  temperature: 0
+  api_base_url: https://api.openai.com/v1
+  http_method: POST
+
+vector_db:
+  backend: chroma
+  collection_name: pdf_rag_chunks
+  persist_directory: artifacts/chroma_db
+
+retrieval:
+  top_k: 4
+
+integration:
+  upload_api_path: ""
+  markdown_api_path: ""
+  chunk_api_path: ""
+  vector_write_api_path: ""
+  retrieval_api_path: ""
+  chat_api_path: ""

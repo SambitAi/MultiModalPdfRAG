@@ -1,0 +1,8 @@
+streamlit
+openai
+PyMuPDF
+pymupdf4llm
+python-dotenv
+numpy
+chromadb
+PyYAML
