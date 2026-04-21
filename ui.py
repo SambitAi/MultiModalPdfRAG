@@ -22,6 +22,9 @@ def reset_chat() -> None:
 PIPELINE_STEPS = [
     "upload",
     "pdf_to_markdown",
+    "extract_images",
+    "extract_tables",
+    "extract_formulas",
     "markdown_chunker",
     "write_to_vector_db",
     "retrieve_context",
@@ -143,29 +146,32 @@ def render_chat() -> None:
         with st.spinner("Retrieving context and generating answer..."):
             answer_payload = pipeline.ask_question(CONFIG_PATH, document_folder, question)
 
-            # Collect image paths from retrieved text chunks
+            # Collect images: use chunk's own images; fall back to chunk N+1 if chunk has none
             image_paths: list[str] = []
             for source_meta in answer_payload.get("sources", []):
                 chunk_path = source_meta.get("chunk_path", "")
-                if chunk_path:
-                    chunk_data = pipeline.read_chunk(chunk_path)
-                    image_paths.extend(chunk_data.get("image_paths", []))
+                if not chunk_path:
+                    continue
+                chunk_data = pipeline.read_chunk(chunk_path)
+                chunk_images = chunk_data.get("image_paths", [])
+                if chunk_images:
+                    image_paths.extend(chunk_images)
+                else:
+                    next_chunk = pipeline.read_next_chunk(
+                        source_meta.get("document_folder", ""),
+                        source_meta.get("chunk_number", 0),
+                    )
+                    image_paths.extend(next_chunk.get("image_paths", []))
 
-            # Also include images from directly retrieved image media items
+            # Images from directly retrieved image media items
             for item in answer_payload.get("media_items", []):
                 if item.get("item_type") == "image":
                     abs_path = item.get("abs_path", "")
                     if abs_path:
                         image_paths.append(abs_path)
 
-            # Also include section-level images from parent expansion
+            # Section-level images from parent expansion
             image_paths.extend(answer_payload.get("section_image_paths", []))
-
-            # Also include all document images from images_meta (defensive 4th source)
-            for img in answer_payload.get("images_meta", []):
-                p = img.get("abs_path", "")
-                if p:
-                    image_paths.append(p)
 
             # Deduplicate, preserve order, resolve relative paths, drop missing files
             def _resolve(p: str) -> str | None:

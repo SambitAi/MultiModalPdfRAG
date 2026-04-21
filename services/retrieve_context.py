@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,27 +15,19 @@ from core.storage import read_json, write_json
 logger = logging.getLogger(__name__)
 
 
-def _load_doc_images(
-    document_folder: Path,
-    media_items: list[dict],
-    section_media: dict[str, list[str]],
-) -> list[dict[str, Any]]:
-    """Load all document images from index.json; add unseen paths to section_media."""
+def _load_doc_images(document_folder: Path) -> list[dict[str, Any]]:
+    """Return image metadata for all document images (for LLM prompt context only)."""
     images_index = read_json(build_images_dir(document_folder) / "index.json", default={})
-    direct = {item.get("abs_path") for item in media_items if item.get("item_type") == "image"}
-    already = set(section_media["image_paths"])
-    images_meta: list[dict[str, Any]] = []
-    for info in images_index.values():
-        p = info.get("abs_path", "")
-        images_meta.append({
-            "abs_path": p,
+    return [
+        {
+            "abs_path": info.get("abs_path", ""),
             "caption": info.get("caption"),
+            "title": info.get("title"),
             "prev_text": info.get("prev_text"),
             "next_text": info.get("next_text"),
-        })
-        if p and p not in direct and p not in already:
-            section_media["image_paths"].append(p)
-    return images_meta
+        }
+        for info in images_index.values()
+    ]
 
 
 def run(
@@ -51,7 +44,14 @@ def run(
     client = get_openai_client()
     document_folder = Path(document_folder)
     ensure_directory(Path(retrieval_output_path).parent)
-    chroma_client = chromadb.PersistentClient(path=str(chroma_persist_dir))
+    chroma_host = os.getenv("CHROMA_HOST")
+    if chroma_host:
+        chroma_client = chromadb.HttpClient(
+            host=chroma_host,
+            port=int(os.getenv("CHROMA_PORT", "8000")),
+        )
+    else:
+        chroma_client = chromadb.PersistentClient(path=str(chroma_persist_dir))
     collection = chroma_client.get_collection(name=collection_name)
 
     response = client.embeddings.create(model=embedding_model, input=[question])
@@ -87,16 +87,14 @@ def run(
         text_docs = fallback.get("documents", [[]])[0]
         text_metas = fallback.get("metadatas", [[]])[0]
         text_ids = fallback.get("ids", [[]])[0]
-        fallback_section_media: dict[str, list[str]] = {"image_paths": [], "table_paths": [], "formula_paths": []}
-        fallback_images_meta = _load_doc_images(document_folder, [], fallback_section_media)
         retrieval_payload = {
             "question": question,
             "documents": text_docs,
             "metadatas": text_metas,
             "ids": text_ids,
             "media_items": [],
-            "section_media": fallback_section_media,
-            "images_meta": fallback_images_meta,
+            "section_media": {"image_paths": [], "table_paths": [], "formula_paths": []},
+            "images_meta": _load_doc_images(document_folder),
         }
         write_json(retrieval_output_path, retrieval_payload)
         mark_step_success(document_folder, "retrieve_context", {"retrieval_output_path": str(retrieval_output_path)})
@@ -160,7 +158,7 @@ def run(
                         if fp not in direct_formula_paths:
                             section_media["formula_paths"].append(fp)
 
-    images_meta = _load_doc_images(document_folder, media_items, section_media)
+    images_meta = _load_doc_images(document_folder)
 
     retrieval_payload = {
         "question": question,

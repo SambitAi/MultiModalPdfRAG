@@ -32,10 +32,14 @@ retrieval:
   expand_parent: true
   media_top_k: 4
 
-integration:
-  upload_api_path: ""
-  markdown_api_path: ""
-  chunk_api_path: ""
-  vector_write_api_path: ""
-  retrieval_api_path: ""
-  chat_api_path: ""
+extraction:
+  tables: true
+  images: true
+  formulas: true
+
+prompt:
+  media_instruction: |
+    When context includes [Table], [Formula], or [Image] blocks:
+    - Summarise table data in prose, then refer to it as a structured table.
+    - Render formulas using $$ delimiters.
+    - Mention images by caption if available.
