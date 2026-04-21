@@ -86,8 +86,8 @@ artifacts/
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/your-username/persistent-pdf-rag.git
-cd persistent-pdf-rag
+git clone https://github.com/SambitAi/MultiModalPdfRAG
+cd MultiModalPdfRAG
 
 # 2. Create a virtual environment
 python -m venv venv
