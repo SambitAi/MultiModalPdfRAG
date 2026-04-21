@@ -122,7 +122,8 @@ def _build_image_index(
     for i, line in enumerate(lines):
         for ref in _IMAGE_REF_RE.findall(line):
             abs_path = str((document_folder.resolve() / ref))
-            caption: str | None = ocr_captions.get(ref)
+            ocr_text: str | None = ocr_captions.get(ref)
+            caption: str | None = ocr_text
             caption_line_idx: int | None = None
 
             if caption is None:
@@ -138,11 +139,12 @@ def _build_image_index(
                     break
 
             prev_text = _nearest_text_before(i)
-            next_text = (
-                _nearest_text_after(caption_line_idx)
-                if caption_line_idx is not None
-                else _nearest_text_after(i)
-            )
+            if ocr_text:
+                next_text: str | None = ocr_text
+            elif caption_line_idx is not None:
+                next_text = _nearest_text_after(caption_line_idx)
+            else:
+                next_text = _nearest_text_after(i)
             title = _find_title(i)
 
             page_m = _PAGE_IN_NAME_RE.search(ref)
@@ -152,6 +154,7 @@ def _build_image_index(
             index[img_filename] = {
                 "abs_path": abs_path,
                 "caption": caption,
+                "ocr_text": ocr_text,
                 "title": title,
                 "prev_text": prev_text,
                 "next_text": next_text,

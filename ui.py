@@ -13,6 +13,7 @@ CONFIG_PATH = Path(__file__).parent / "config" / "app_config.yaml"
 def initialize_state() -> None:
     st.session_state.setdefault("selected_document_folder", None)
     st.session_state.setdefault("messages", [])
+    st.session_state.setdefault("upload_key", 0)
 
 
 def reset_chat() -> None:
@@ -24,7 +25,6 @@ PIPELINE_STEPS = [
     "pdf_to_markdown",
     "extract_images",
     "extract_tables",
-    "extract_formulas",
     "markdown_chunker",
     "write_to_vector_db",
     "retrieve_context",
@@ -71,7 +71,10 @@ def render_existing_documents() -> None:
 
 
 def render_upload_panel() -> None:
-    uploaded_file = st.file_uploader("Upload a PDF", type=["pdf"], accept_multiple_files=False)
+    uploaded_file = st.file_uploader(
+        "Upload a PDF", type=["pdf"], accept_multiple_files=False,
+        key=f"pdf_uploader_{st.session_state['upload_key']}",
+    )
     if not uploaded_file:
         return
 
@@ -104,7 +107,9 @@ def render_upload_panel() -> None:
         st.session_state["selected_document_folder"] = metadata["document_folder"]
         reset_chat()
         if metadata.get("ready_to_chat"):
-            st.success(f"`{metadata['document_name']}` is ready to chat.")
+            st.toast(f"`{metadata['document_name']}` is ready to chat!")
+            st.session_state["upload_key"] += 1
+            st.rerun()
         else:
             st.warning(
                 f"`{metadata['document_name']}` resumed to step `{metadata.get('last_successful_step', 'unknown')}`."
@@ -131,8 +136,12 @@ def render_chat() -> None:
     for message in st.session_state["messages"]:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
-            for img_path in message.get("image_paths", []):
-                st.image(img_path)
+            img_paths = message.get("image_paths", [])
+            if img_paths:
+                with st.expander(f"📷 {len(img_paths)} image(s)"):
+                    cols = st.columns(min(len(img_paths), 3))
+                    for i, img_path in enumerate(img_paths):
+                        cols[i % 3].image(img_path, width="stretch")
 
     question = st.chat_input("Ask a question about the selected PDF")
     if not question:
@@ -146,32 +155,19 @@ def render_chat() -> None:
         with st.spinner("Retrieving context and generating answer..."):
             answer_payload = pipeline.ask_question(CONFIG_PATH, document_folder, question)
 
-            # Collect images: use chunk's own images; fall back to chunk N+1 if chunk has none
+            # Images from top-ranked chunk; fall back to N+1 then N-1 if chunk has none
             image_paths: list[str] = []
-            for source_meta in answer_payload.get("sources", []):
-                chunk_path = source_meta.get("chunk_path", "")
-                if not chunk_path:
-                    continue
-                chunk_data = pipeline.read_chunk(chunk_path)
-                chunk_images = chunk_data.get("image_paths", [])
-                if chunk_images:
-                    image_paths.extend(chunk_images)
-                else:
-                    next_chunk = pipeline.read_next_chunk(
-                        source_meta.get("document_folder", ""),
-                        source_meta.get("chunk_number", 0),
-                    )
-                    image_paths.extend(next_chunk.get("image_paths", []))
-
-            # Images from directly retrieved image media items
-            for item in answer_payload.get("media_items", []):
-                if item.get("item_type") == "image":
-                    abs_path = item.get("abs_path", "")
-                    if abs_path:
-                        image_paths.append(abs_path)
-
-            # Section-level images from parent expansion
-            image_paths.extend(answer_payload.get("section_image_paths", []))
+            sources = answer_payload.get("sources", [])
+            if sources:
+                top_meta = sources[0]
+                doc_folder = top_meta.get("document_folder", "")
+                chunk_num = top_meta.get("chunk_number", 0)
+                chunk_path = top_meta.get("chunk_path", "")
+                image_paths = pipeline.read_chunk(chunk_path).get("image_paths", []) if chunk_path else []
+                if not image_paths:
+                    image_paths = pipeline.read_next_chunk(doc_folder, chunk_num).get("image_paths", [])
+                if not image_paths:
+                    image_paths = pipeline.read_prev_chunk(doc_folder, chunk_num).get("image_paths", [])
 
             # Deduplicate, preserve order, resolve relative paths, drop missing files
             def _resolve(p: str) -> str | None:
@@ -183,15 +179,18 @@ def render_chat() -> None:
 
             image_paths = [r for p in dict.fromkeys(image_paths) if p for r in [_resolve(p)] if r]
 
-            sources = "\n".join(
+            sources_text = "\n".join(
                 f"- {item.get('section_path') or ('Chunk ' + str(item.get('chunk_number', 'unknown')))}"
                 for item in answer_payload.get("sources", [])
             )
-            answer_text = f"{answer_payload.get('answer', 'No answer generated.')}\n\nSources:\n{sources}"
+            answer_text = f"{answer_payload.get('answer', 'No answer generated.')}\n\nSources:\n{sources_text}"
 
         st.markdown(answer_text)
-        for img_path in image_paths:
-            st.image(img_path)
+        if image_paths:
+            with st.expander(f"📷 {len(image_paths)} image(s)"):
+                cols = st.columns(min(len(image_paths), 3))
+                for i, img_path in enumerate(image_paths):
+                    cols[i % 3].image(img_path, width="stretch")
 
     st.session_state["messages"].append({
         "role": "assistant",
@@ -200,8 +199,19 @@ def render_chat() -> None:
     })
 
 
+_SIDEBAR_CSS = """
+<style>
+[data-testid="stSidebar"] {
+    min-width: 420px;
+    max-width: 420px;
+}
+</style>
+"""
+
+
 def main() -> None:
     st.set_page_config(page_title="Persistent PDF RAG", page_icon="📄", layout="wide")
+    st.markdown(_SIDEBAR_CSS, unsafe_allow_html=True)
     initialize_state()
 
     st.title("Persistent PDF RAG")
