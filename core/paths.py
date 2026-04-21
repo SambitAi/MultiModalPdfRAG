@@ -85,9 +85,5 @@ def build_images_dir(document_folder: str | Path) -> Path:
     return Path(document_folder) / "images"
 
 
-def build_formulas_dir(document_folder: str | Path) -> Path:
-    return Path(document_folder) / "formulas"
-
-
 def build_sections_dir(document_folder: str | Path) -> Path:
     return Path(document_folder) / "sections"

@@ -35,11 +35,9 @@ retrieval:
 extraction:
   tables: true
   images: true
-  formulas: true
 
 prompt:
   media_instruction: |
-    When context includes [Table], [Formula], or [Image] blocks:
+    When context includes [Table] or [Image] blocks:
     - Summarise table data in prose, then refer to it as a structured table.
-    - Render formulas using $$ delimiters.
     - Mention images by caption if available.

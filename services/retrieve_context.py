@@ -22,6 +22,7 @@ def _load_doc_images(document_folder: Path) -> list[dict[str, Any]]:
         {
             "abs_path": info.get("abs_path", ""),
             "caption": info.get("caption"),
+            "ocr_text": info.get("ocr_text"),
             "title": info.get("title"),
             "prev_text": info.get("prev_text"),
             "next_text": info.get("next_text"),
@@ -93,7 +94,7 @@ def run(
             "metadatas": text_metas,
             "ids": text_ids,
             "media_items": [],
-            "section_media": {"image_paths": [], "table_paths": [], "formula_paths": []},
+            "section_media": {"image_paths": [], "table_paths": []},
             "images_meta": _load_doc_images(document_folder),
         }
         write_json(retrieval_output_path, retrieval_payload)
@@ -108,7 +109,7 @@ def run(
             n_results=media_top_k,
             where={"$and": [
                 {"document_folder": {"$eq": str(document_folder)}},
-                {"item_type": {"$in": ["image", "table", "formula"]}},
+                {"item_type": {"$in": ["image", "table"]}},
             ]},
         )
         media_docs = media_result.get("documents", [[]])[0]
@@ -127,7 +128,6 @@ def run(
     section_media: dict[str, list[str]] = {
         "image_paths": [],
         "table_paths": [],
-        "formula_paths": [],
     }
 
     if expand_parent:
@@ -135,14 +135,12 @@ def run(
         # Collect abs_paths already in direct chunk results to avoid duplication
         direct_image_paths: set[str] = set()
         direct_table_paths: set[str] = set()
-        direct_formula_paths: set[str] = set()
         for meta in text_metas:
             chunk_path = meta.get("chunk_path", "")
             if chunk_path:
                 chunk_data = read_json(chunk_path, default={})
                 direct_image_paths.update(chunk_data.get("image_paths", []))
                 direct_table_paths.update(chunk_data.get("table_paths", []))
-                direct_formula_paths.update(chunk_data.get("formula_paths", []))
                 parent_id = chunk_data.get("parent_section_id")
                 if parent_id and parent_id not in seen_parent_ids:
                     seen_parent_ids.add(parent_id)
@@ -154,9 +152,6 @@ def run(
                     for tp in sec.get("table_paths", []):
                         if tp not in direct_table_paths:
                             section_media["table_paths"].append(tp)
-                    for fp in sec.get("formula_paths", []):
-                        if fp not in direct_formula_paths:
-                            section_media["formula_paths"].append(fp)
 
     images_meta = _load_doc_images(document_folder)
 

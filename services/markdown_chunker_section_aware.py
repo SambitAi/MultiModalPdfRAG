@@ -9,7 +9,6 @@ from core.metadata import load_metadata, mark_step_success, save_metadata
 from core.paths import (
     build_chunk_name,
     build_images_dir,
-    build_formulas_dir,
     build_section_path,
     build_sections_dir,
     build_tables_dir,
@@ -23,10 +22,8 @@ from core.storage import read_text, read_json, write_json
 
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)")
 _IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\((images/[^)]+)\)")
-_IMAGE_REF_FULL_RE = re.compile(r"!\[[^\]]*\]\(images/[^)]+\)")
 _OCR_BLOCK_START = "**----- Start of picture text -----**"
 _OCR_BLOCK_END = "**----- End of picture text -----**"
-_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
 
 # ── Data classes ─────────────────────────────────────────────────────────────
@@ -65,7 +62,7 @@ class _ChunkCandidate:
 
 # ── OCR block cleanup (keeps text clean for chunk storage) ───────────────────
 
-def _clean_text_and_collect_captions(text: str) -> tuple[str, dict[str, str]]:
+def _strip_ocr_blocks(text: str) -> str:
     """Strip OCR marker blocks from chunk text so the LLM doesn't see raw OCR markers."""
     lines = text.splitlines()
     output: list[str] = []
@@ -97,7 +94,7 @@ def _clean_text_and_collect_captions(text: str) -> tuple[str, dict[str, str]]:
                     break
                 else:
                     j += 1
-    return "\n".join(output), {}
+    return "\n".join(output)
 
 
 # ── Isolated image removal using pre-built index ─────────────────────────────
@@ -280,11 +277,9 @@ def run(
     # Load pre-built asset indexes (written by extract_* services)
     tables_dir = build_tables_dir(document_folder).resolve()
     images_dir = build_images_dir(document_folder)
-    formulas_dir = build_formulas_dir(document_folder).resolve()
 
     table_index: dict[str, Any] = read_json(tables_dir / "index.json", default={})
     image_index: dict[str, Any] = read_json(images_dir / "index.json", default={})
-    formula_index: dict[str, Any] = read_json(formulas_dir / "index.json", default={})
 
     metadata = load_metadata(document_folder)
     document_name = metadata["document_name"]
@@ -333,7 +328,7 @@ def run(
             section_path = build_section_path(candidate.h1, candidate.h2, candidate.h3)
 
             # Text cleanup: strip OCR blocks
-            part_text, _ = _clean_text_and_collect_captions(part_text)
+            part_text = _strip_ocr_blocks(part_text)
             # Remove isolated image refs from chunk text
             part_text = _remove_isolated_refs(part_text, image_index)
 
@@ -343,7 +338,6 @@ def run(
                 e["abs_path"] for e in image_index.values()
                 if not e.get("isolated") and sl <= e.get("start_line", -1) <= el
             ]
-            formula_paths = _assets_in_range(formula_index, "txt_path", sl, el)
 
             parent_section_id: str | None = slugify_heading(candidate.h1) if candidate.h1 else None
 
@@ -361,7 +355,6 @@ def run(
                 "text": part_text,
                 "image_paths": image_paths,
                 "table_paths": table_paths,
-                "formula_paths": formula_paths,
             })
             chunk_paths.append(str(chunk_path))
 
@@ -374,7 +367,6 @@ def run(
                         "chunk_ids": [],
                         "image_paths": [],
                         "table_paths": [],
-                        "formula_paths": [],
                     }
                 reg = h1_section_registry[parent_section_id]
                 reg["chunk_ids"].append(chunk_id)
@@ -384,9 +376,6 @@ def run(
                 for p in table_paths:
                     if p not in reg["table_paths"]:
                         reg["table_paths"].append(p)
-                for p in formula_paths:
-                    if p not in reg["formula_paths"]:
-                        reg["formula_paths"].append(p)
 
     # Write sections/*.json
     for h1_slug, sec_data in h1_section_registry.items():
@@ -394,15 +383,12 @@ def run(
 
     # Collect all asset paths from indexes (authoritative source)
     all_table_paths = [e["csv_path"] for e in table_index.values() if e.get("csv_path")]
-    all_formula_paths = [e["txt_path"] for e in formula_index.values() if e.get("txt_path")]
 
     metadata["chunk_paths"] = chunk_paths
     metadata["total_chunks"] = len(chunk_paths)
     metadata["last_chunk_processed"] = len(chunk_paths)
     metadata["table_paths"] = all_table_paths
-    metadata["formula_paths"] = all_formula_paths
     metadata["tables_dir"] = str(tables_dir)
-    metadata["formulas_dir"] = str(formulas_dir)
     metadata["sections_dir"] = str(sections_dir)
     metadata["extraction_strategy"] = "section_aware"
     save_metadata(document_folder, metadata)
@@ -410,7 +396,6 @@ def run(
         "chunks_dir": str(chunks_dir),
         "total_chunks": len(chunk_paths),
         "tables_dir": str(tables_dir),
-        "formulas_dir": str(formulas_dir),
         "sections_dir": str(sections_dir),
     })
     return chunk_paths

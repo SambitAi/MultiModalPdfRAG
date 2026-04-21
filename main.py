@@ -7,7 +7,7 @@ from core.config import load_app_config
 from core.metadata import load_metadata
 from core.paths import ensure_directory, slugify_filename
 from core.storage import read_json
-from services import chat_response, extract_formulas, extract_images, extract_tables, pdf_upload, retrieve_context, write_to_vector_db
+from services import chat_response, extract_images, extract_tables, pdf_upload, retrieve_context, write_to_vector_db
 
 
 def _config(config_path: str | Path) -> dict[str, Any]:
@@ -32,6 +32,18 @@ def _get_chunker(config: dict[str, Any]) -> Any:
 
 def read_chunk(chunk_path: str | Path) -> dict[str, Any]:
     return read_json(chunk_path, default={})
+
+
+def read_prev_chunk(document_folder: str | Path, chunk_number: int) -> dict[str, Any]:
+    """Return the chunk JSON for chunk N-1, or {} if at start or folder unknown."""
+    if not document_folder or not chunk_number:
+        return {}
+    metadata = load_metadata(document_folder)
+    chunk_paths = metadata.get("chunk_paths", [])
+    prev_idx = chunk_number - 2  # chunk_number is 1-indexed; prev chunk is at index chunk_number-2
+    if 0 <= prev_idx < len(chunk_paths):
+        return read_json(chunk_paths[prev_idx], default={})
+    return {}
 
 
 def read_next_chunk(document_folder: str | Path, chunk_number: int) -> dict[str, Any]:
@@ -121,13 +133,11 @@ def _run_pipeline_from_metadata(config_path: str | Path, document_folder: str | 
 
     extraction_cfg = config.get("extraction", {})
 
-    if last_step in ("pdf_to_markdown", "extract_images", "extract_tables", "extract_formulas"):
+    if last_step in ("pdf_to_markdown", "extract_images", "extract_tables"):
         if extraction_cfg.get("images", True):
             extract_images.run(outputs["markdown"], document_folder)
         if extraction_cfg.get("tables", True):
             extract_tables.run(outputs["markdown"], document_folder)
-        if extraction_cfg.get("formulas", True):
-            extract_formulas.run(outputs["markdown"], document_folder)
         last_step = "extract_assets"
 
     if last_step == "extract_assets":

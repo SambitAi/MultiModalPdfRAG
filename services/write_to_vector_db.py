@@ -7,7 +7,7 @@ import chromadb
 
 from core.llm import get_openai_client
 from core.metadata import load_metadata, mark_step_success, save_metadata
-from core.paths import build_formulas_dir, build_images_dir, build_tables_dir, ensure_directory
+from core.paths import build_images_dir, build_tables_dir, ensure_directory
 from core.storage import read_json, write_json
 
 
@@ -108,30 +108,6 @@ def run(
                 "document_folder": str(document_folder),
                 "item_type": "table",
                 "abs_path": table_path,
-            }],
-        )
-        indexed_media += 1
-
-    # Index formulas: embed formula text + surrounding context
-    formulas_index = read_json(build_formulas_dir(document_folder) / "index.json", default={})
-    for _name, info in formulas_index.items():
-        formula_path = info.get("txt_path", "")
-        if not formula_path:
-            continue
-        try:
-            formula_text = Path(formula_path).read_text(encoding="utf-8")
-        except OSError:
-            continue
-        parts = [p for p in [formula_text, info.get("prev_text"), info.get("next_text")] if p]
-        frm_resp = client.embeddings.create(model=embedding_model, input=["\n".join(parts)])
-        collection.upsert(
-            ids=[f"formula_{Path(formula_path).stem}"],
-            embeddings=[frm_resp.data[0].embedding],
-            documents=["\n".join(parts)],
-            metadatas=[{
-                "document_folder": str(document_folder),
-                "item_type": "formula",
-                "abs_path": formula_path,
             }],
         )
         indexed_media += 1

@@ -36,6 +36,9 @@ def _build_index_context(retrieval_payload: dict, document_folder: Path) -> list
                 parts.append(f"Title: {info['title']}")
             if info.get("caption"):
                 parts.append(f"Caption: {info['caption']}")
+            ocr = info.get("ocr_text")
+            if ocr and ocr != info.get("caption"):
+                parts.append(f"OCR text: {ocr}")
             if info.get("prev_text"):
                 parts.append(f"Context before: {info['prev_text']}")
             if info.get("next_text"):
@@ -93,8 +96,6 @@ def build_prompt(
         item_type = item.get("item_type", "")
         if item_type == "table":
             context_blocks.append(f"[Table from {document_name}]\n{item['document']}")
-        elif item_type == "formula":
-            context_blocks.append(f"[Formula from {document_name}]\n{item['document']}")
         elif item_type == "image":
             caption = item.get("caption", "")
             if caption:
@@ -114,12 +115,6 @@ def build_prompt(
             context_blocks.append(f"[Section Table]\n{csv_text}")
         except OSError:
             pass
-    for formula_path in section_media.get("formula_paths", []):
-        try:
-            formula_text = Path(formula_path).read_text(encoding="utf-8")
-            context_blocks.append(f"[Section Formula]\n{formula_text}")
-        except OSError:
-            pass
 
     # Index metadata for assets in retrieved chunks
     if index_context:
@@ -130,6 +125,9 @@ def build_prompt(
     return (
         "You are a helpful assistant answering questions about uploaded PDF documents.\n"
         "Use only the provided context to answer. If the answer is not in the context, say you do not know.\n"
+        "The context includes [Image: filename] and [Table: filename] blocks — these contain metadata "
+        "(title, OCR text, captions, surrounding text) extracted from the document's image and table indexes. "
+        "Use them to answer questions about visual or tabular content.\n"
         f"When possible, mention the relevant filename and section.{media_note}\n\n"
         f"Context:\n{context}\n\n"
         f"Question: {question}"
@@ -176,7 +174,6 @@ def run(
         "sources": retrieval_payload.get("metadatas", []),
         "media_items": retrieval_payload.get("media_items", []),
         "section_image_paths": retrieval_payload.get("section_media", {}).get("image_paths", []),
-        "images_meta": retrieval_payload.get("images_meta", []),
     }
     write_json(output_answer_path, answer_payload)
     mark_step_success(document_folder, "chat_response", {"output_answer_path": str(output_answer_path)})
