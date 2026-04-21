@@ -1,4 +1,4 @@
-# Persistent PDF RAG
+# Persistent MultiModal PDF RAG
 
 Chat with any PDF using a fully persistent, multimodal RAG pipeline — text, tables, images, and formulas all retrieved and rendered.
 
